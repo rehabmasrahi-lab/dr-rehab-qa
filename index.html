@@ -695,6 +695,8 @@ textarea.control{
   gap: 14px;
 }
 
+.doc-list[hidden]{ display: none; }
+
 .doc-q{
   background: #FFFDFA;
   border: 1px solid var(--line);
@@ -749,6 +751,57 @@ textarea.control{
 }
 
 .doc-reset:hover{ text-decoration-color: #9A6A5A; }
+
+/* بوابة كلمة السرّ — وضع الردّ ما يفتح إلا بكلمتها */
+.doc-gate{
+  margin-top: 18px;
+  padding: 22px 18px 20px;
+  border-radius: 20px;
+  background: #FFFDFA;
+  border: 1px solid var(--line);
+  text-align: center;
+}
+
+.doc-gate p{
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.8;
+}
+
+.doc-gate-form{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.doc-gate-form .control{
+  max-width: 240px;
+  margin-top: 0;
+  text-align: center;
+  letter-spacing: .14em;
+  font-family: var(--f-code);
+}
+
+.doc-gate-form .btn{ flex: none; }
+
+.doc-gate-note{
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.doc-gate-note:empty{ display: none; }
+.doc-gate-note.err{ color: var(--alert); }
+
+.doc-del{
+  margin-inline-start: auto;
+  margin-top: 0;
+  font-size: 13px;
+  color: #9A6A5A;
+  text-decoration-color: rgba(154,106,90,.32);
+}
 
 .doctor-toggle{
   margin-top: 18px;
@@ -1057,8 +1110,6 @@ body.doctor-on{ padding-bottom: calc(var(--docbar-h, 92px) + 30px); }
         </button>
       </div>
 
-      <p class="pilot-note">نسخة تجريبية — السؤال وردّه يُحفظان على هذا الجهاز نفسه، ويُزامنان لاحقاً عند ربط خادم خفيف.</p>
-
       <button class="link-btn" type="button" id="sendAgain">أرسلي سؤالاً آخر</button>
     </div>
   </section>
@@ -1080,12 +1131,11 @@ body.doctor-on{ padding-bottom: calc(var(--docbar-h, 92px) + 30px); }
         <label class="sr-only" for="fCode">كود المتابعة</label>
         <input class="control" id="fCode" name="code" type="text" maxlength="12"
                inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
-               placeholder="R-1001" aria-describedby="codeHint" />
+               placeholder="R-4821" aria-describedby="codeHint" />
         <button class="btn btn--small" type="submit">اعرضي سؤالي</button>
       </div>
       <p class="follow-hint" id="codeHint">
-        اكتبي الكود اللي طلع لك بعد الإرسال.
-        <button class="hint-code" type="button" id="trySample" title="جرّبي الكود">للتجربة: R-1001</button>
+        اكتبي الكود اللي طلع لك بعد الإرسال، مثل R-4821.
       </p>
       <p class="lookup-note" id="lookupNote" role="status" aria-live="polite"></p>
     </form>
@@ -1108,14 +1158,21 @@ body.doctor-on{ padding-bottom: calc(var(--docbar-h, 92px) + 30px); }
     </div>
 
     <p class="doctor-note">
-      كل سؤال بكوده. اكتبي ردّك تحت السؤال واحفظيه، ويظهر لصاحبة الكود في «تابعي رد سؤالك» على هذا الجهاز.
+      كل سؤال بكوده. اكتبي ردّك تحت السؤال واحفظيه، ويظهر لصاحبة الكود في «تابعي رد سؤالك».
     </p>
 
-    <div class="doc-list" id="doctorList"></div>
-
-    <div class="doc-foot">
-      <button class="link-btn doc-reset" type="button" id="doctorReset">مسح كل التجربة</button>
+    <div class="doc-gate" id="doctorGate">
+      <p>الأسئلة الواردة تخصّ صاحبة المساحة — تُفتح بكلمة السرّ.</p>
+      <form class="doc-gate-form" id="doctorForm" novalidate>
+        <label class="sr-only" for="fPass">كلمة السرّ</label>
+        <input class="control" id="fPass" name="pass" type="password" maxlength="64"
+               autocomplete="current-password" placeholder="كلمة السرّ" />
+        <button class="btn btn--small" type="submit" id="doctorEnter">دخول</button>
+      </form>
+      <p class="doc-gate-note" id="doctorNote" role="status" aria-live="polite"></p>
     </div>
+
+    <div class="doc-list" id="doctorList" hidden></div>
   </section>
 
 </main>
@@ -1147,26 +1204,63 @@ body.doctor-on{ padding-bottom: calc(var(--docbar-h, 92px) + 30px); }
 
 <script>
 /* ==========================================================================
-   التخزين — نسخة تجريبية على هذا المتصفح (localStorage)
-   المفتاح: dr-rehab-qa-pilot-v2
-   كل سؤال: { code, who, text, at, answer, answeredAt }
+   السيرفر — Supabase (REST + RPC)
+   الصفحة ما تحمل أي سرّ: المفتاح المنشور (publishable) للنداءات العامة فقط،
+   وكلمة سرّ الدكتورة تُكتب لحظة الحاجة وتبقى في ذاكرة الصفحة (تختفي بالإغلاق).
    ========================================================================== */
-const STORE_KEY = "dr-rehab-qa-pilot-v2";
-
-/* السؤال العيّنة للكود التجريبي R-1001 — يظهر ردّ جاهز لتجربة المتابعة */
-const SEED = [{
-  code: "R-1001",
-  who: "نورة",
-  text: "عندي تكيس مبايض. يعني ما أقدر أحمل؟",
-  at: "2026-11-20T09:10:00.000Z",
-  answer: "لا، أبداً. التكيس يعني إن التبويض ما يجي عندك بانتظام، وهذا شي نعالجه بخطوات بسيطة أولها الوزن والأكل والحركة. كثير من اللي عندهم تكيس حملوا بشكل طبيعي، فما فيه سبب تستعجلين أو تخافين.",
-  answeredAt: "2026-11-21T18:40:00.000Z"
-}];
+const SUPABASE_URL = "https://cuvalyztnbmhfpoqtagg.supabase.co";
+const SUPABASE_KEY = "sb_publishable_L2RjR-nOskeTUyavviaVLQ_wSTTVXOK";
 
 const state = {
-  questions: [],
-  doctor: false
+  doctor: false,
+  pass: "",
+  questions: []
 };
+
+function rpc(name, body){
+  const opts = {
+    method: "POST",
+    headers: {
+      "apikey": SUPABASE_KEY,
+      "Authorization": "Bearer " + SUPABASE_KEY,
+      "Content-Type": "application/json",
+      "Accept": "application/json"
+    },
+    body: JSON.stringify(body || {})
+  };
+
+  return fetch(SUPABASE_URL + "/rest/v1/rpc/" + name, opts).then(function (res) {
+    return res.text().then(function (txt) {
+      let data = null;
+      if (txt) { try { data = JSON.parse(txt); } catch (err) { data = null; } }
+      if (!res.ok) {
+        const err = new Error((data && data.message) ? String(data.message) : ("HTTP " + res.status));
+        err.reason = err.message;
+        throw err;
+      }
+      return data;
+    });
+  }, function () {
+    const err = new Error("offline");
+    err.reason = "offline";
+    throw err;
+  });
+}
+
+function errText(err){
+  const r = (err && err.reason) ? String(err.reason) : "";
+
+  if (r === "offline")            return "ما قدرنا نوصل للسيرفر — تأكدي من الاتصال بالإنترنت وجرّبي مرة ثانية.";
+  if (r === "too_many_attempts")  return "محاولات كثيرة خاطئة — انتظري عشر دقائق وجرّبي مرة ثانية.";
+  if (r === "question_required")  return "اكتبي سؤالك أول، وبعدها أرسليه.";
+  if (r === "question_too_long")  return "سؤالك طويل زيادة — اختصريه شوي وجرّبي.";
+  if (r === "name_too_long")      return "الاسم طويل زيادة — اختصريه.";
+  if (r === "reply_too_long")     return "الردّ طويل زيادة — اختصريه شوي.";
+  if (r === "invalid_pass")       return "كلمة السرّ ما صارت صحيحة — أدخليها من جديد.";
+  if (r === "question_not_found") return "ما لقيت سؤال بهذا الكود — يمكن انحذف.";
+  if (r === "code_required")      return "اكتبي كود المتابعة كامل، مثل R-4821.";
+  return "صار خطأ غير متوقع — جرّبي مرة ثانية بعد شوي.";
+}
 
 /* عناصر الصفحة */
 const form      = document.getElementById("askForm");
@@ -1182,45 +1276,21 @@ const codeEl    = document.getElementById("fCode");
 const lookupNote= document.getElementById("lookupNote");
 const resultBox = document.getElementById("result");
 const doctorPanel = document.getElementById("doctorPanel");
+const doctorGate  = document.getElementById("doctorGate");
+const doctorForm  = document.getElementById("doctorForm");
+const doctorNote  = document.getElementById("doctorNote");
+const doctorEnter = document.getElementById("doctorEnter");
+const passEl      = document.getElementById("fPass");
 const doctorList  = document.getElementById("doctorList");
 const doctorToggle= document.getElementById("doctorToggle");
 const doctorBar   = document.getElementById("doctorBar");
 const pendingCount= document.getElementById("pendingCount");
 
 /* ==========================================================================
-   الحفظ والتحميل
-   ========================================================================== */
-function load(){
-  let raw = null;
-  try { raw = localStorage.getItem(STORE_KEY); } catch (err) { raw = null; }
-
-  if (raw === null) {
-    state.questions = SEED.map(function (q) { return Object.assign({}, q); });
-    save();
-    return;
-  }
-
-  try {
-    const data = JSON.parse(raw);
-    if (data && Array.isArray(data.questions)) {
-      state.questions = data.questions.filter(function (x) {
-        return x && typeof x.code === "string" && typeof x.text === "string";
-      });
-    }
-  } catch (err) { /* التخزين غير متاح — نكمل بدون حفظ */ }
-}
-
-function save(){
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({ questions: state.questions }));
-  } catch (err) { /* تجاهل */ }
-}
-
-/* ==========================================================================
    أدوات
    ========================================================================== */
 function esc(str){
-  return String(str).replace(/[&<>"']/g, function (c) {
+  return String(str === null || str === undefined ? "" : str).replace(/[&<>"']/g, function (c) {
     return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
   });
 }
@@ -1240,16 +1310,6 @@ function normalizeCode(v){
   return s ? "R-" + s : "";
 }
 
-function newCode(){
-  const used = {};
-  state.questions.forEach(function (q) { used[q.code] = true; });
-  for (let i = 0; i < 300; i++) {
-    const c = "R-" + (1000 + Math.floor(Math.random() * 9000));
-    if (!used[c]) return c;
-  }
-  return "R-" + String(Date.now()).slice(-4);
-}
-
 function shortDate(iso){
   if (!iso) return "";
   const d = new Date(iso);
@@ -1261,27 +1321,10 @@ function shortDate(iso){
   }
 }
 
-function findQuestion(code){
-  for (let i = 0; i < state.questions.length; i++) {
-    if (state.questions[i].code === code) return state.questions[i];
-  }
-  return null;
-}
-
-function pendingTotal(){
-  return state.questions.filter(function (q) { return !(q.answer && q.answer.trim()); }).length;
-}
-
-function updatePending(){
-  const total = pendingTotal();
-  pendingCount.textContent = String(total);
-  pendingCount.hidden = total === 0;
-}
-
 /* ==========================================================================
    إرسال السؤال
    ========================================================================== */
-form.addEventListener("submit", function (e) {
+form.addEventListener("submit", async function (e) {
   e.preventDefault();
 
   note.textContent = "";
@@ -1300,34 +1343,38 @@ form.addEventListener("submit", function (e) {
     return;
   }
 
-  const item = {
-    code: newCode(),
-    who: nameEl.value.trim(),
-    text: text,
-    at: new Date().toISOString(),
-    answer: "",
-    answeredAt: null
-  };
+  sendBtn.disabled = true;
+  note.textContent = "أرسل سؤالك…";
 
-  state.questions.push(item);
-  save();
+  try {
+    const code = await rpc("submit_question", {
+      p_question: text,
+      p_name: nameEl.value.trim()
+    });
 
-  /* الإظهار */
-  sentCode.textContent = item.code;
-  copyBtn.classList.remove("done");
-  copyBtn.querySelector("span").textContent = "انسخي";
+    if (!code || typeof code !== "string") throw new Error("bad_response");
 
-  form.hidden = true;
-  sentBox.hidden = false;
-  sentBox.focus();
+    note.textContent = "";
+    sentCode.textContent = code;
+    copyBtn.classList.remove("done");
+    copyBtn.querySelector("span").textContent = "انسخي";
 
-  /* تجهيز صندوق المتابعة بالكود الجديد */
-  codeEl.value = item.code;
-  lookupNote.textContent = "";
-  resultBox.hidden = true;
+    form.hidden = true;
+    sentBox.hidden = false;
+    sentBox.focus();
 
-  updatePending();
-  if (state.doctor) renderDoctor();
+    /* تجهيز صندوق المتابعة بالكود الجديد */
+    codeEl.value = code;
+    lookupNote.textContent = "";
+    resultBox.hidden = true;
+
+    if (state.doctor) loadDoctor();
+  } catch (err) {
+    note.textContent = errText(err);
+    note.classList.add("err");
+  } finally {
+    sendBtn.disabled = false;
+  }
 });
 
 qEl.addEventListener("input", function () {
@@ -1391,14 +1438,10 @@ followForm.addEventListener("submit", function (e) {
   lookup(codeEl.value);
 });
 
-byId("trySample").addEventListener("click", function () {
-  codeEl.value = "R-1001";
-  lookup("R-1001");
-});
-
-function lookup(raw){
+async function lookup(raw){
   lookupNote.textContent = "";
   codeEl.classList.remove("is-invalid");
+  resultBox.hidden = true;
 
   const code = normalizeCode(raw);
 
@@ -1406,42 +1449,46 @@ function lookup(raw){
     codeEl.classList.add("is-invalid");
     lookupNote.textContent = "اكتبي الكود اللي طلع لك بعد الإرسال، مثل R-4821.";
     codeEl.focus();
-    resultBox.hidden = true;
     return;
   }
 
   codeEl.value = code;
-  const item = findQuestion(code);
+  lookupNote.textContent = "أدوّر على سؤالك…";
 
-  if (!item) {
-    resultBox.hidden = true;
-    lookupNote.textContent = "ما لقيت سؤال بهذا الكود. تأكدي من الأرقام، أو أرسلي سؤالك من جديد وفيه بيطلع لك كود.";
-    return;
+  try {
+    const rows = await rpc("get_qa_by_code", { p_code: code });
+
+    if (!rows || !rows.length) {
+      lookupNote.textContent = "ما لقيت سؤال بهذا الكود. تأكدي من الأرقام، أو أرسلي سؤالك من جديد وفيه بيطلع لك كود.";
+      return;
+    }
+
+    lookupNote.textContent = "";
+    renderResult(rows[0], true);
+  } catch (err) {
+    lookupNote.textContent = errText(err);
   }
-
-  renderResult(item);
 }
 
-function renderResult(item, scroll){
-  const answered = !!(item.answer && item.answer.trim());
+function renderResult(row, scroll){
+  const answered = !!(row.reply && String(row.reply).trim());
 
   let html = '<div class="result-head">';
-  html += '<span class="code-badge">' + esc(item.code) + '</span>';
-  if (item.who) html += '<span class="result-who">' + esc(item.who) + '</span>';
-  if (item.at) html += '<span class="result-date">' + esc(shortDate(item.at)) + '</span>';
+  html += '<span class="code-badge">' + esc(row.code) + '</span>';
+  if (row.created_at) html += '<span class="result-date">' + esc(shortDate(row.created_at)) + '</span>';
   html += '</div>';
 
-  html += '<p class="result-q">' + esc(item.text) + '</p>';
+  html += '<p class="result-q">' + esc(row.question) + '</p>';
 
   if (answered) {
-    html += '<div class="result-a">' + esc(item.answer)
+    html += '<div class="result-a">' + esc(row.reply)
           + '<span class="sig">— رحاب</span></div>';
   } else {
     html += '<span class="result-pending">بانتظار ردّي — رجعي لهذا الكود بعد شوي</span>';
   }
 
   html += '<div class="result-actions"><button class="link-btn" type="button" id="refreshResult">'
-        + 'حدّثي الصفحة</button></div>';
+        + 'تحديث</button></div>';
 
   resultBox.innerHTML = html;
   resultBox.hidden = false;
@@ -1450,8 +1497,7 @@ function renderResult(item, scroll){
   }
 
   byId("refreshResult").addEventListener("click", function () {
-    const fresh = findQuestion(item.code);
-    if (fresh) renderResult(fresh);
+    lookup(row.code);
   });
 }
 
@@ -1466,44 +1512,158 @@ function setDoctor(on){
   doctorToggle.firstChild.textContent = on ? "إغلاق وضع الرد " : "وضع الرد (للدكتورة)";
   document.body.classList.toggle("doctor-on", on);
 
-  if (on) {
+  if (!on) {
+    state.pass = "";
+    state.questions = [];
+    doctorList.innerHTML = "";
+    doctorList.hidden = true;
+    doctorGate.hidden = false;
+    passEl.value = "";
+    doctorNote.textContent = "";
+    doctorNote.classList.remove("err");
+    pendingCount.textContent = "0";
+    pendingCount.hidden = true;
+    return;
+  }
+
+  if (state.pass) {
+    doctorGate.hidden = true;
+    loadDoctor();
+  } else {
+    doctorGate.hidden = false;
+    doctorList.hidden = true;
+    passEl.focus();
+  }
+
+  requestAnimationFrame(function () {
+    document.documentElement.style.setProperty("--docbar-h", doctorBar.offsetHeight + "px");
+    doctorPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
+
+/* دخول الدكتورة بكلمة السرّ */
+doctorForm.addEventListener("submit", async function (e) {
+  e.preventDefault();
+
+  const pass = passEl.value.trim();
+  doctorNote.textContent = "";
+  doctorNote.classList.remove("err");
+  passEl.classList.remove("is-invalid");
+
+  if (!pass) {
+    passEl.classList.add("is-invalid");
+    doctorNote.textContent = "اكتبي كلمة السرّ أول.";
+    doctorNote.classList.add("err");
+    passEl.focus();
+    return;
+  }
+
+  doctorEnter.disabled = true;
+  doctorNote.textContent = "أتحقق…";
+
+  try {
+    const ok = await rpc("doctor_check_pass", { p_pass: pass });
+
+    if (ok === true) {
+      state.pass = pass;
+      passEl.value = "";
+      doctorNote.textContent = "";
+      doctorGate.hidden = true;
+      await loadDoctor();
+    } else {
+      passEl.value = "";
+      passEl.classList.add("is-invalid");
+      doctorNote.textContent = "كلمة السرّ غير صحيحة — جرّبي مرة ثانية.";
+      doctorNote.classList.add("err");
+      passEl.focus();
+    }
+  } catch (err) {
+    doctorNote.textContent = errText(err);
+    doctorNote.classList.add("err");
+  } finally {
+    doctorEnter.disabled = false;
+  }
+});
+
+/* خروج تلقائي إذا انتهت صلاحية الجلسة أو تغيّرت كلمة السرّ */
+function lockDoctor(message){
+  state.pass = "";
+  state.questions = [];
+  doctorList.innerHTML = "";
+  doctorList.hidden = true;
+  doctorGate.hidden = false;
+  pendingCount.textContent = "0";
+  pendingCount.hidden = true;
+  doctorNote.textContent = message || "أدخلي كلمة السرّ من جديد.";
+  doctorNote.classList.add("err");
+  passEl.focus();
+}
+
+async function loadDoctor(){
+  if (!state.pass) return;
+
+  if (!doctorList.innerHTML.trim()) {
+    doctorList.hidden = false;
+    doctorList.innerHTML = '<p class="doc-empty">أجيب الأسئلة…</p>';
+  }
+
+  try {
+    const rows = await rpc("doctor_list_questions", { p_pass: state.pass, p_status: "all" });
+    state.questions = Array.isArray(rows) ? rows : [];
     renderDoctor();
-    requestAnimationFrame(function () {
-      document.documentElement.style.setProperty("--docbar-h", doctorBar.offsetHeight + "px");
-      doctorPanel.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
+    updatePending();
+  } catch (err) {
+    if (err && err.reason === "invalid_pass") { lockDoctor("انتهت الجلسة — أدخلي كلمة السرّ من جديد."); return; }
+    doctorList.hidden = false;
+    doctorList.innerHTML = '<p class="doc-empty">' + esc(errText(err)) + '</p>';
   }
 }
 
-function renderDoctor(){
-  updatePending();
+function pendingTotal(){
+  return state.questions.filter(function (q) {
+    return !(q.reply && String(q.reply).trim());
+  }).length;
+}
 
+function updatePending(){
   if (!state.doctor) return;
+  const total = pendingTotal();
+  pendingCount.textContent = String(total);
+  pendingCount.hidden = total === 0;
+}
+
+function renderDoctor(){
+  if (!state.doctor) { doctorList.hidden = true; return; }
+
+  doctorList.hidden = false;
 
   const list = state.questions.slice().sort(function (a, b) {
-    return String(b.at).localeCompare(String(a.at));
+    return String(b.created_at || "").localeCompare(String(a.created_at || ""));
   });
 
   if (!list.length) {
-    doctorList.innerHTML = '<p class="doc-empty">ما فيه أسئلة واردة على هذا الجهاز بعد.</p>';
+    doctorList.innerHTML = '<p class="doc-empty">ما فيه أسئلة واردة بعد. كل سؤال يجي يطلع هنا لحظته.</p>';
     return;
   }
 
   let html = "";
   list.forEach(function (q) {
-    const answered = !!(q.answer && q.answer.trim());
-    html += '<article class="doc-q' + (answered ? " is-replied" : "") + '" data-code="' + esc(q.code) + '">';
+    const answered = !!(q.reply && String(q.reply).trim());
+    const code = String(q.code || "");
+
+    html += '<article class="doc-q' + (answered ? " is-replied" : "") + '" data-code="' + esc(code) + '">';
     html += '<div class="result-head">'
-          + '<span class="code-badge">' + esc(q.code) + '</span>'
-          + (q.who ? '<span class="result-who">' + esc(q.who) + '</span>' : "")
-          + (q.at ? '<span class="result-date">' + esc(shortDate(q.at)) + '</span>' : "")
+          + '<span class="code-badge">' + esc(code) + '</span>'
+          + (q.name ? '<span class="result-who">' + esc(q.name) + '</span>' : "")
+          + (q.created_at ? '<span class="result-date">' + esc(shortDate(q.created_at)) + '</span>' : "")
           + '</div>';
-    html += '<p class="result-q">' + esc(q.text) + '</p>';
-    html += '<label class="doc-label" for="reply-' + esc(q.code) + '">ردّك عليها</label>';
-    html += '<textarea class="control" id="reply-' + esc(q.code) + '" data-reply rows="4" maxlength="2000"'
-          + ' placeholder="اكتبيها مثل ما تكلمينها…">' + esc(q.answer || "") + '</textarea>';
+    html += '<p class="result-q">' + esc(q.question) + '</p>';
+    html += '<label class="doc-label" for="reply-' + esc(code) + '">ردّك عليها</label>';
+    html += '<textarea class="control" id="reply-' + esc(code) + '" data-reply rows="4" maxlength="2000"'
+          + ' placeholder="اكتبيها مثل ما تكلمينها…">' + esc(q.reply || "") + '</textarea>';
     html += '<div class="doc-actions">'
           + '<button class="btn btn--small" type="button" data-act="save">احفظي الرد</button>'
+          + '<button class="link-btn doc-del" type="button" data-act="delete">حذف السؤال</button>'
           + '<span class="doc-saved" data-saved></span>'
           + '</div>';
     html += '</article>';
@@ -1512,42 +1672,80 @@ function renderDoctor(){
   doctorList.innerHTML = html;
 }
 
-doctorList.addEventListener("click", function (e) {
-  const btn = e.target.closest('button[data-act="save"]');
-  if (!btn) return;
+doctorList.addEventListener("click", async function (e) {
+  const btn = e.target.closest("button[data-act]");
+  if (!btn || !state.pass) return;
 
   const card = btn.closest(".doc-q");
   if (!card) return;
 
   const code = card.getAttribute("data-code");
-  const item = findQuestion(code);
-  if (!item) return;
-
-  const area = card.querySelector("[data-reply]");
+  const act = btn.getAttribute("data-act");
   const saved = card.querySelector("[data-saved]");
-  const text = area ? area.value.trim() : "";
 
-  if (!text) {
-    if (area) { area.focus(); }
-    if (saved) saved.textContent = "اكتبي الرد أول";
+  if (act === "save") {
+    const area = card.querySelector("[data-reply]");
+    const text = area ? area.value.trim() : "";
+
+    if (!text) {
+      if (area) area.focus();
+      if (saved) saved.textContent = "اكتبي الرد أول";
+      return;
+    }
+
+    btn.disabled = true;
+    if (saved) { saved.textContent = "أحفظ…"; }
+
+    try {
+      await rpc("doctor_save_reply", { p_pass: state.pass, p_code: code, p_reply: text });
+
+      const item = state.questions.filter(function (q) { return q.code === code; })[0];
+      if (item) { item.reply = text; item.replied_at = new Date().toISOString(); }
+
+      card.classList.add("is-replied");
+      if (saved) saved.textContent = "تم الحفظ — يظهر لصاحبة الكود";
+
+      updatePending();
+
+      /* إذا كانت الزائرة فاتحة نفس الكود، نحدّث النتيجة */
+      const badge = resultBox.querySelector(".code-badge");
+      if (!resultBox.hidden && badge && badge.textContent.trim() === code) {
+        lookup(code);
+      }
+    } catch (err) {
+      if (err && err.reason === "invalid_pass") { lockDoctor("انتهت الجلسة — أدخلي كلمة السرّ من جديد."); return; }
+      if (saved) saved.textContent = errText(err);
+    } finally {
+      btn.disabled = false;
+    }
     return;
   }
 
-  const wasNew = !(item.answer && item.answer.trim());
+  if (act === "delete") {
+    const sure = window.confirm("تحذفين السؤال " + code + " وردّه؟ ما يرجع بعدها.");
+    if (!sure) return;
 
-  item.answer = text;
-  item.answeredAt = new Date().toISOString();
-  save();
+    btn.disabled = true;
+    if (saved) saved.textContent = "أحذف…";
 
-  card.classList.add("is-replied");
-  if (saved) saved.textContent = wasNew ? "تم الحفظ — يظهر لصاحبة الكود" : "تم تحديث الرد";
+    try {
+      await rpc("doctor_delete_question", { p_pass: state.pass, p_code: code });
 
-  updatePending();
+      state.questions = state.questions.filter(function (q) { return q.code !== code; });
+      renderDoctor();
+      updatePending();
 
-  /* إذا كانت الزائرة فاتحة نفس الكود، نحدّث النتيجة */
-  if (!resultBox.hidden && resultBox.querySelector(".code-badge")
-      && resultBox.querySelector(".code-badge").textContent.trim() === code) {
-    renderResult(item, false);
+      const badge = resultBox.querySelector(".code-badge");
+      if (!resultBox.hidden && badge && badge.textContent.trim() === code) {
+        resultBox.hidden = true;
+        resultBox.innerHTML = "";
+        lookupNote.textContent = "ما لقيت سؤال بهذا الكود. تأكدي من الأرقام، أو أرسلي سؤالك من جديد وفيه بيطلع لك كود.";
+      }
+    } catch (err) {
+      if (err && err.reason === "invalid_pass") { lockDoctor("انتهت الجلسة — أدخلي كلمة السرّ من جديد."); return; }
+      if (saved) saved.textContent = errText(err);
+      btn.disabled = false;
+    }
   }
 });
 
@@ -1558,30 +1756,10 @@ doctorToggle.addEventListener("click", function () {
 byId("doctorClose").addEventListener("click", function () { setDoctor(false); });
 byId("doctorCloseTop").addEventListener("click", function () { setDoctor(false); });
 
-byId("doctorReset").addEventListener("click", function () {
-  const sure = window.confirm("تمسحين كل الأسئلة والردود على هذا الجهاز؟ ما ترجع بعدها.");
-  if (!sure) return;
-
-  state.questions = [];
-  save();
-  renderDoctor();
-
-  resultBox.hidden = true;
-  resultBox.innerHTML = "";
-  codeEl.value = "";
-  lookupNote.textContent = "";
-});
-
 window.addEventListener("resize", function () {
   if (!state.doctor) return;
   document.documentElement.style.setProperty("--docbar-h", doctorBar.offsetHeight + "px");
 });
-
-/* ==========================================================================
-   التشغيل
-   ========================================================================== */
-load();
-renderDoctor();
 </script>
 </body>
 </html>
